@@ -4,6 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build and attach packages to
+        required: false
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -19,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ddcutil dpkg-dev qt6-base-dev qt6-base-dev-tools
       - name: Check release version
-        run: test "${GITHUB_REF_NAME#v}" = "$(tr -d '[:space:]' < VERSION)"
+        run: test "${RELEASE_TAG#v}" = "$(tr -d '[:space:]' < VERSION)"
       - name: Build Debian package
         run: bash packaging/build-deb.sh
       - name: Upload Debian package artifact
@@ -38,7 +47,7 @@ jobs:
         run: dnf install -y ddcutil gcc-c++ git make qt6-qtbase-devel rpm-build
       - uses: actions/checkout@v4
       - name: Check release version
-        run: test "${GITHUB_REF_NAME#v}" = "$(tr -d '[:space:]' < VERSION)"
+        run: test "${RELEASE_TAG#v}" = "$(tr -d '[:space:]' < VERSION)"
       - name: Build RPM package
         run: bash packaging/build-rpm.sh
       - name: Upload RPM package artifact
@@ -62,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "BenQ Monitor Control $tag" \
               --notes "Linux packages for Arch/CachyOS, Debian/Ubuntu, and Fedora. Hardware validation is currently limited to the BenQ EW270Q on CachyOS."
