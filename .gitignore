@@ -1,0 +1,14 @@
+/Makefile
+/ew270q-control
+/benq-monitor-control
+/obj/
+/moc/
+/build/
+/build-*/
+/build-tests/
+/build-integration/
+/packaging/src/
+/packaging/pkg/
+/packaging/*.pkg.tar.*
+/packaging/*.log
+/packaging/*.log.*

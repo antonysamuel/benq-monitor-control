@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=BenQ Monitor Control
+Comment=Local DDC/CI controls for BenQ monitors
+Exec=benq-monitor-control
+Icon=video-display
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true
