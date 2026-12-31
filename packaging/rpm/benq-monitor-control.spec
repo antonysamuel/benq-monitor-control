@@ -1,3 +1,5 @@
+%global debug_package %{nil}
+
 Name:           benq-monitor-control
 Version:        0.6.0
 Release:        1%{?dist}
