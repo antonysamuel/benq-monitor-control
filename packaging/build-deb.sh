@@ -28,6 +28,7 @@ install -Dm644 "$repo_root/LICENSE" \
     "$package_root/usr/share/doc/benq-monitor-control/copyright"
 install -Dm644 "$repo_root/packaging/debian/control.in" "$package_root/DEBIAN/control"
 sed -i "s/@VERSION@/$version/" "$package_root/DEBIAN/control"
+printf '\n' >> "$package_root/DEBIAN/control"
 
 output="$repo_root/packaging/benq-monitor-control_${version}_${architecture}.deb"
 dpkg-deb --build --root-owner-group "$package_root" "$output"

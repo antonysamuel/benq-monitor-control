@@ -10,7 +10,7 @@ top_dir="$work_dir/rpmbuild"
 mkdir -p "$top_dir/SOURCES" "$top_dir/BUILD" "$top_dir/BUILDROOT" \
     "$top_dir/RPMS" "$top_dir/SRPMS"
 
-git -C "$repo_root" archive --format=tar \
+git -c "safe.directory=$repo_root" -C "$repo_root" archive --format=tar \
     --prefix="benq-monitor-control-${version}/" HEAD |
     gzip -n > "$top_dir/SOURCES/benq-monitor-control-${version}.tar.gz"
 rpmbuild -bb --define "_topdir $top_dir" \
