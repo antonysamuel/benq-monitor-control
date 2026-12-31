@@ -1,0 +1,10 @@
+Package: benq-monitor-control
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libqt6widgets6, ddcutil
+Maintainer: BenQ Monitor Control contributors
+Description: Native DDC/CI controls for BenQ monitors
+ BenQ Monitor Control is a Qt 6 desktop application for reading and changing
+ supported monitor settings through DDC/CI and ddcutil.

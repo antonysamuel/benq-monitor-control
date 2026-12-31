@@ -48,6 +48,7 @@ private:
     void updateFeatureState(int featureCode, const MonitorData::FeatureValue &value);
     void updateRgbAvailability();
     void updateMuteButton();
+    void updateProfileDescription();
     void loadProfileList(const QString &selectName = QString());
     void saveProfile();
     void applySelectedProfile();
@@ -67,6 +68,7 @@ private:
     QMap<int, int> m_currentValues;
     QMap<int, int> m_featureMaximums;
     MonitorData::Profiles m_profiles;
+    MonitorData::Profiles m_builtinProfiles;
     QHash<int, QSlider *> m_sliders;
     QHash<int, QLabel *> m_sliderValueLabels;
     QHash<int, QComboBox *> m_choiceCombos;
@@ -78,6 +80,7 @@ private:
     QLabel *m_autoBrightnessStatus = nullptr;
     QLabel *m_monitorSensorValueLabel = nullptr;
     QLabel *m_hdrStatusLabel = nullptr;
+    QLabel *m_profileDescriptionLabel = nullptr;
     QGroupBox *m_controlGroup = nullptr;
     QGroupBox *m_rgbGroup = nullptr;
     QGroupBox *m_hdrGroup = nullptr;

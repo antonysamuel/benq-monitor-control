@@ -10,5 +10,7 @@
 /packaging/src/
 /packaging/pkg/
 /packaging/*.pkg.tar.*
+/packaging/*.deb
+/packaging/*.rpm
 /packaging/*.log
 /packaging/*.log.*

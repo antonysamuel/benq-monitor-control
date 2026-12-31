@@ -1,9 +1,9 @@
 pkgname=benq-monitor-control
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Native DDC/CI controls for BenQ monitors, with verified EW270Q features'
 arch=('x86_64')
-url='https://www.benq.com/'
+url='https://github.com/antonysamuel/benq-monitor-control'
 license=('MIT')
 depends=('qt6-base' 'ddcutil')
 makedepends=('qt6-base')

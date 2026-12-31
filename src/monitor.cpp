@@ -85,6 +85,26 @@ bool isEw270qModel(const QString &modelName)
     return ew270qPattern.match(modelName).hasMatch();
 }
 
+QString displayModeLabelForModel(const QString &modelName, int value)
+{
+    if (isEw270qModel(modelName)) {
+        static const QMap<int, QString> verifiedModes{{0x00, QStringLiteral("Standard")},
+                                                      {0x0a, QStringLiteral("sRGB")},
+                                                      {0x0c, QStringLiteral("Rec.709")},
+                                                      {0x12, QStringLiteral("User")},
+                                                      {0x28, QStringLiteral("Game")},
+                                                      {0x41, QStringLiteral("HDR")},
+                                                      {0x42, QStringLiteral("Game HDRi")},
+                                                      {0x43, QStringLiteral("Cinema HDRi")}};
+        const auto found = verifiedModes.constFind(value);
+        if (found != verifiedModes.cend())
+            return found.value();
+    }
+
+    const QString code = QString::number(value, 16).rightJustified(2, QLatin1Char('0')).toUpper();
+    return QStringLiteral("Code 0x%1").arg(code);
+}
+
 QList<int> readFeatureCodesForModel(const QString &modelName)
 {
     const QList<int> commonFeatures = {0x10, 0x12, 0x62, 0x8d};
@@ -93,6 +113,17 @@ QList<int> readFeatureCodesForModel(const QString &modelName)
 
     return {0x10, 0x12, 0x14, 0x16, 0x18, 0x1a, 0x60, 0x62, 0x72, 0x81, 0x86,
             0x87, 0x8a, 0x8d, 0x94, 0xca, 0xcc, 0xdc, 0xe1};
+}
+
+QStringList vcpSetArguments(int displayNumber, int featureCode, int value)
+{
+    QStringList arguments = {QStringLiteral("--display"), QString::number(displayNumber)};
+    if (featureCode == 0x81)
+        arguments.append(QStringLiteral("--permit-unknown-feature"));
+    arguments.append(QStringLiteral("setvcp"));
+    arguments.append(QString::number(featureCode, 16));
+    arguments.append(QString::number(value));
+    return arguments;
 }
 
 QMap<int, FeatureValue> parseVcpOutput(const QString &output)
@@ -258,6 +289,43 @@ bool isValidProfileValue(int featureCode, int value)
     if (featureCode == 0x62)
         return value >= 0 && value <= 100;
     return value >= 0 && value <= 100;
+}
+
+Profiles recommendedPictureProfilesForModel(const QString &modelName, const QMap<int, int> &featureMaximums)
+{
+    Profiles profiles;
+    if (!isEw270qModel(modelName))
+        return profiles;
+
+    const auto setPercent = [&featureMaximums](Profile &profile, int featureCode, int percentage) {
+        const int maximum = featureMaximums.value(featureCode, 0);
+        if (maximum > 0)
+            profile.insert(featureCode, qRound(maximum * percentage / 100.0));
+    };
+
+    Profile neutral{{0x14, 0x05}, {0x72, 0x78}};
+    setPercent(neutral, 0x12, 50);
+    setPercent(neutral, 0x87, 50);
+    setPercent(neutral, 0x8a, 50);
+    profiles.insert(QStringLiteral("Neutral SDR (recommended)"), neutral);
+
+    Profile warm = neutral;
+    warm.insert(0x14, 0x04);
+    setPercent(warm, 0x10, 25);
+    profiles.insert(QStringLiteral("Warm low-light"), warm);
+
+    Profile colorful = neutral;
+    colorful.insert(0x72, 0x64);
+    setPercent(colorful, 0x12, 60);
+    setPercent(colorful, 0x8a, 65);
+    profiles.insert(QStringLiteral("Punchy SDR (preference)"), colorful);
+    return profiles;
+}
+
+bool isFeatureValueConfirmed(const QMap<int, FeatureValue> &features, int featureCode, int expectedValue)
+{
+    const auto found = features.constFind(featureCode);
+    return found != features.cend() && found.value().current == expectedValue;
 }
 
 Profiles loadProfiles(const QString &path)

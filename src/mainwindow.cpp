@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSharedPointer>
@@ -27,6 +28,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QSystemTrayIcon>
+#include <QTabWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <algorithm>
@@ -136,18 +138,68 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     m_keepRunningInTray = settings.value(QStringLiteral("desktop/keepRunningInTray"), false).toBool();
 
     setWindowTitle(tr("BenQ Monitor Control"));
-    setMinimumWidth(500);
-    resize(600, 760);
+    setMinimumSize(520, 540);
+    resize(820, 720);
+    setStyleSheet(QStringLiteral(
+        "QMainWindow { background: palette(window); }"
+        "QScrollArea { background: transparent; border: none; }"
+        "QLabel#app-title { color: palette(window-text); font-size: 23px; font-weight: 700; }"
+        "QLabel#app-subtitle, QLabel#status-label { color: palette(mid); }"
+        "QLabel#monitor-label { background: palette(base); border: 1px solid palette(mid); "
+        "border-radius: 9px; padding: 9px 13px; font-weight: 600; }"
+        "QGroupBox { background: palette(base); border: 1px solid palette(mid); border-radius: 11px; "
+        "margin-top: 13px; padding: 14px 13px 12px; font-weight: 600; }"
+        "QGroupBox#monitor-controls { background: transparent; border: none; margin-top: 0; padding: 0; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 13px; padding: 0 6px; "
+        "color: palette(window-text); }"
+        "QTabWidget::pane { background: palette(window); border: none; }"
+        "QTabBar::tab { background: transparent; color: palette(mid); padding: 10px 15px; "
+        "margin-right: 4px; border-bottom: 2px solid transparent; font-weight: 600; }"
+        "QTabBar::tab:selected { color: palette(highlight); border-bottom-color: palette(highlight); }"
+        "QTabBar::tab:hover:!selected { color: palette(window-text); background: palette(alternate-base); }"
+        "QComboBox, QLineEdit { background: palette(base); border: 1px solid palette(mid); "
+        "border-radius: 7px; padding: 7px 10px; min-height: 21px; }"
+        "QComboBox:hover, QComboBox:focus, QLineEdit:focus { border-color: palette(highlight); }"
+        "QPushButton { background: palette(button); color: palette(button-text); "
+        "border: 1px solid palette(mid); border-radius: 8px; padding: 8px 13px; font-weight: 600; }"
+        "QPushButton:hover { border-color: palette(highlight); }"
+        "QPushButton:pressed { background: palette(midlight); }"
+        "QPushButton:disabled, QComboBox:disabled { color: palette(mid); }"
+        "QCheckBox { spacing: 9px; }"
+        "QSlider { min-height: 28px; }"
+        "QSlider::groove:horizontal { height: 6px; background: palette(alternate-base); border-radius: 3px; }"
+        "QSlider::sub-page:horizontal { background: palette(highlight); border-radius: 3px; }"
+        "QSlider::handle:horizontal { width: 17px; margin: -6px 0; border-radius: 8px; "
+        "background: palette(highlight); border: 2px solid palette(base); }"
+        "QLabel#slider-value { background: palette(alternate-base); border-radius: 6px; "
+        "padding: 4px 6px; font-size: 11px; font-weight: 600; }"
+        "QLabel#status-label { padding: 5px 8px; }"
+        "QMenu#tray-menu { background: palette(window); border: 1px solid palette(mid); "
+        "border-radius: 10px; padding: 6px; }"
+        "QMenu#tray-menu::item { padding: 8px 12px; border-radius: 5px; }"
+        "QMenu#tray-menu::item:selected { background: palette(highlight); color: palette(highlighted-text); }"));
 
     auto *centralWidget = new QWidget(this);
+    centralWidget->setObjectName(QStringLiteral("main-content"));
     auto *mainLayout = new QVBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(20, 16, 20, 14);
+    mainLayout->setSpacing(11);
 
+    auto *headerLayout = new QHBoxLayout;
     auto *title = new QLabel(tr("BenQ Monitor Control"), centralWidget);
+    title->setObjectName(QStringLiteral("app-title"));
     QFont titleFont = title->font();
-    titleFont.setPointSize(titleFont.pointSize() + 4);
+    titleFont.setPointSize(titleFont.pointSize() + 5);
     titleFont.setBold(true);
     title->setFont(titleFont);
-    mainLayout->addWidget(title);
+    headerLayout->addWidget(title);
+    headerLayout->addStretch(1);
+    m_refreshButton = new QPushButton(tr("Refresh"), centralWidget);
+    m_refreshButton->setObjectName(QStringLiteral("refresh-button"));
+    m_refreshButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    m_refreshButton->setToolTip(tr("Read the latest values from the monitor"));
+    headerLayout->addWidget(m_refreshButton);
+    mainLayout->addLayout(headerLayout);
 
     m_monitorLabel = new QLabel(tr("Looking for the monitor…"), centralWidget);
     m_monitorLabel->setObjectName(QStringLiteral("monitor-label"));
@@ -156,14 +208,20 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     auto *description = new QLabel(
         tr("Local DDC/CI controls for BenQ monitors. Common controls are available across models; EW270Q-specific features are shown only for that model."),
         centralWidget);
+    description->setObjectName(QStringLiteral("app-subtitle"));
     description->setWordWrap(true);
     mainLayout->addWidget(description);
 
-    m_controlGroup = new QGroupBox(tr("Monitor controls"), centralWidget);
+    m_controlGroup = new QGroupBox(centralWidget);
+    m_controlGroup->setObjectName(QStringLiteral("monitor-controls"));
     auto *controlsLayout = new QVBoxLayout(m_controlGroup);
+    controlsLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto *pictureGroup = new QGroupBox(tr("Picture"), m_controlGroup);
+    auto *pictureGroup = new QGroupBox(tr("Picture and color"), m_controlGroup);
     auto *pictureLayout = new QFormLayout(pictureGroup);
+    pictureLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    pictureLayout->setHorizontalSpacing(16);
+    pictureLayout->setVerticalSpacing(9);
     m_colorPreset = new QComboBox(pictureGroup);
     m_colorPreset->addItem(tr("5000 K"), 0x04);
     m_colorPreset->addItem(tr("6500 K"), 0x05);
@@ -209,6 +267,9 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
 
     m_rgbGroup = new QGroupBox(tr("RGB gain (available in User 1)"), m_controlGroup);
     auto *rgbLayout = new QFormLayout(m_rgbGroup);
+    rgbLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    rgbLayout->setHorizontalSpacing(16);
+    rgbLayout->setVerticalSpacing(9);
     addSlider(rgbLayout, tr("Red"), 0x16);
     addSlider(rgbLayout, tr("Green"), 0x18);
     addSlider(rgbLayout, tr("Blue"), 0x1a);
@@ -217,6 +278,9 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
 
     auto *audioGroup = new QGroupBox(tr("Audio"), m_controlGroup);
     auto *audioLayout = new QFormLayout(audioGroup);
+    audioLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    audioLayout->setHorizontalSpacing(16);
+    audioLayout->setVerticalSpacing(9);
     addSlider(audioLayout, tr("Speaker volume"), 0x62);
     m_muteButton = new QPushButton(tr("Mute audio"), audioGroup);
     audioLayout->addRow(QString(), m_muteButton);
@@ -224,20 +288,22 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
 
     auto *additionalControlsGroup = new QGroupBox(tr("More monitor controls"), m_controlGroup);
     auto *additionalControlsLayout = new QFormLayout(additionalControlsGroup);
+    additionalControlsLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    additionalControlsLayout->setHorizontalSpacing(16);
+    additionalControlsLayout->setVerticalSpacing(9);
     addChoice(additionalControlsLayout, tr("Input source"), 0x60,
               {{0x0f, tr("DisplayPort 1")}, {0x11, tr("HDMI 1")},
                {0x13, tr("HDMI 3 (monitor-advertised)")}});
     addChoice(additionalControlsLayout, tr("Audio processing mode"), 0x94,
-              {{0x02, tr("Stereo")}, {0x03, tr("Stereo expanded")}, {0x04, tr("Monitor mode 0x04")},
-               {0x05, tr("Monitor mode 0x05")}, {0x06, tr("Monitor mode 0x06")},
-               {0x07, tr("Monitor mode 0x07")} });
+              {{0x02, tr("Code 0x02")}, {0x03, tr("Code 0x03")}, {0x04, tr("Code 0x04")},
+               {0x05, tr("Code 0x05")}, {0x06, tr("Code 0x06")}, {0x07, tr("Code 0x07")} });
     addChoice(additionalControlsLayout, tr("Display mode"), 0xdc,
-              {{0x00, tr("Standard / Default")}, {0x0a, tr("Demonstration")},
-               {0x0c, tr("Monitor mode 0x0C")}, {0x12, tr("Monitor mode 0x12")},
-               {0x1c, tr("Monitor mode 0x1C")}, {0x1d, tr("Monitor mode 0x1D")},
-               {0x23, tr("Monitor mode 0x23")}, {0x28, tr("Monitor mode 0x28")},
-               {0x41, tr("Monitor mode 0x41")}, {0x42, tr("Monitor mode 0x42")},
-               {0x43, tr("Monitor mode 0x43")} });
+              {{0x00, tr("Code 0x00")}, {0x0a, tr("Code 0x0A")},
+               {0x0c, tr("Code 0x0C")}, {0x12, tr("Code 0x12")},
+               {0x1c, tr("Code 0x1C")}, {0x1d, tr("Code 0x1D")},
+               {0x23, tr("Code 0x23")}, {0x28, tr("Code 0x28")},
+               {0x41, tr("Code 0x41")}, {0x42, tr("Code 0x42")},
+               {0x43, tr("Code 0x43")} });
     addChoice(additionalControlsLayout, tr("OSD"), 0xca,
               {{0x02, tr("Enabled")}, {0x01, tr("Disabled")}});
     addChoice(additionalControlsLayout, tr("OSD language"), 0xcc,
@@ -258,19 +324,65 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     controlsLayout->addWidget(additionalControlsGroup);
 
     auto *profilesGroup = new QGroupBox(tr("Local profiles"), m_controlGroup);
-    auto *profilesLayout = new QHBoxLayout(profilesGroup);
+    auto *profilesLayout = new QVBoxLayout(profilesGroup);
+    auto *profileControlsLayout = new QHBoxLayout;
     m_profileCombo = new QComboBox(profilesGroup);
+    m_profileCombo->setObjectName(QStringLiteral("profile-combo"));
     m_saveProfileButton = new QPushButton(tr("Save current…"), profilesGroup);
     m_applyProfileButton = new QPushButton(tr("Apply"), profilesGroup);
-    profilesLayout->addWidget(m_profileCombo, 1);
-    profilesLayout->addWidget(m_saveProfileButton);
-    profilesLayout->addWidget(m_applyProfileButton);
+    profileControlsLayout->addWidget(m_profileCombo, 1);
+    profileControlsLayout->addWidget(m_saveProfileButton);
+    profileControlsLayout->addWidget(m_applyProfileButton);
+    profilesLayout->addLayout(profileControlsLayout);
+    m_profileDescriptionLabel = new QLabel(profilesGroup);
+    m_profileDescriptionLabel->setObjectName(QStringLiteral("profile-description"));
+    m_profileDescriptionLabel->setWordWrap(true);
+    profilesLayout->addWidget(m_profileDescriptionLabel);
     controlsLayout->addWidget(profilesGroup);
 
-    mainLayout->addWidget(m_controlGroup);
+    auto *tabs = new QTabWidget(m_controlGroup);
+    tabs->setObjectName(QStringLiteral("main-tabs"));
+    tabs->setDocumentMode(true);
+    tabs->setElideMode(Qt::ElideRight);
+    auto createTab = [tabs](const QString &name) {
+        auto *scroll = new QScrollArea(tabs);
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto *page = new QWidget(scroll);
+        auto *layout = new QVBoxLayout(page);
+        layout->setContentsMargins(8, 10, 8, 12);
+        layout->setSpacing(10);
+        scroll->setWidget(page);
+        tabs->addTab(scroll, name);
+        return qMakePair(page, layout);
+    };
+    const auto pictureTab = createTab(tr("Picture"));
+    const auto soundTab = createTab(tr("Sound & inputs"));
+    const auto profilesTab = createTab(tr("Profiles"));
+    const auto systemTab = createTab(tr("System"));
+    auto moveGroup = [controlsLayout](QGroupBox *group, QVBoxLayout *destination) {
+        controlsLayout->removeWidget(group);
+        group->setParent(destination->parentWidget());
+        destination->addWidget(group);
+    };
+    moveGroup(pictureGroup, pictureTab.second);
+    moveGroup(audioGroup, soundTab.second);
+    moveGroup(additionalControlsGroup, soundTab.second);
+    moveGroup(m_rgbGroup, pictureTab.second);
+    moveGroup(profilesGroup, profilesTab.second);
+    moveGroup(autoBrightnessGroup, systemTab.second);
+    pictureTab.second->addStretch(1);
+    soundTab.second->addStretch(1);
+    profilesTab.second->addStretch(1);
+    systemTab.second->addStretch(1);
+    controlsLayout->addWidget(tabs);
+    mainLayout->addWidget(m_controlGroup, 1);
 
     m_hdrGroup = new QGroupBox(tr("HDR (KDE Plasma Wayland)"), centralWidget);
     auto *hdrLayout = new QFormLayout(m_hdrGroup);
+    hdrLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    hdrLayout->setHorizontalSpacing(16);
+    hdrLayout->setVerticalSpacing(9);
     m_hdrOutputCombo = new QComboBox(m_hdrGroup);
     m_hdrOutputCombo->setObjectName(QStringLiteral("hdr-output"));
     hdrLayout->addRow(tr("Display output"), m_hdrOutputCombo);
@@ -283,7 +395,8 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     m_hdrRefreshButton = new QPushButton(tr("Refresh HDR state"), m_hdrGroup);
     hdrLayout->addRow(QString(), m_hdrRefreshButton);
     m_hdrGroup->setEnabled(false);
-    mainLayout->addWidget(m_hdrGroup);
+    m_hdrGroup->setParent(systemTab.first);
+    systemTab.second->insertWidget(systemTab.second->count() - 1, m_hdrGroup);
 
     auto *desktopGroup = new QGroupBox(tr("Desktop integration"), centralWidget);
     auto *desktopLayout = new QVBoxLayout(desktopGroup);
@@ -298,11 +411,6 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     desktopLayout->addWidget(m_startupCheck);
     mainLayout->addWidget(desktopGroup);
 
-    auto *buttonRow = new QHBoxLayout;
-    buttonRow->addStretch(1);
-    m_refreshButton = new QPushButton(tr("Refresh values"), centralWidget);
-    buttonRow->addWidget(m_refreshButton);
-    mainLayout->addLayout(buttonRow);
 
     m_statusLabel = new QLabel(centralWidget);
     m_statusLabel->setObjectName(QStringLiteral("status-label"));
@@ -429,6 +537,7 @@ MainWindow::MainWindow(bool startHidden, QWidget *parent)
     connect(m_applyProfileButton, &QPushButton::clicked, this, [this] { applySelectedProfile(); });
     connect(m_profileCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
         m_applyProfileButton->setEnabled(m_monitorAvailable && m_profileCombo->count() > 0);
+        updateProfileDescription();
     });
     connect(m_backgroundCheck, &QCheckBox::toggled, this, [this](bool enabled) {
         m_keepRunningInTray = enabled;
@@ -469,9 +578,23 @@ void MainWindow::closeEvent(QCloseEvent *event)
 void MainWindow::createTrayMenu()
 {
     m_trayMenu = new QMenu(this);
+    m_trayMenu->setObjectName(QStringLiteral("tray-menu"));
     auto *quickControls = new QWidget(m_trayMenu);
+    quickControls->setObjectName(QStringLiteral("tray-controls"));
     auto *quickLayout = new QVBoxLayout(quickControls);
-    quickLayout->setContentsMargins(10, 8, 10, 8);
+    quickLayout->setContentsMargins(12, 12, 12, 12);
+    quickLayout->setSpacing(8);
+
+    auto *quickTitle = new QLabel(tr("Quick controls"), quickControls);
+    QFont quickTitleFont = quickTitle->font();
+    quickTitleFont.setPointSize(quickTitleFont.pointSize() + 1);
+    quickTitleFont.setBold(true);
+    quickTitle->setFont(quickTitleFont);
+    quickLayout->addWidget(quickTitle);
+    auto *quickDescription = new QLabel(tr("Adjust your monitor without opening the full window"), quickControls);
+    quickDescription->setWordWrap(true);
+    quickDescription->setStyleSheet(QStringLiteral("color: palette(mid);"));
+    quickLayout->addWidget(quickDescription);
 
     auto *brightnessLabel = new QLabel(tr("Brightness"), quickControls);
     quickLayout->addWidget(brightnessLabel);
@@ -501,18 +624,21 @@ void MainWindow::createTrayMenu()
     auto *controlsAction = new QWidgetAction(m_trayMenu);
     controlsAction->setDefaultWidget(quickControls);
     m_trayMenu->addAction(controlsAction);
+    m_trayMenu->setMinimumWidth(330);
     m_trayMenu->addSeparator();
     m_trayMuteAction = m_trayMenu->addAction(tr("Mute audio"));
     m_trayMuteAction->setEnabled(false);
     connect(m_trayMuteAction, &QAction::triggered, this, [this] { m_muteButton->click(); });
     m_trayMenu->addSeparator();
     QAction *openAction = m_trayMenu->addAction(tr("Open BenQ Monitor Control"));
+    openAction->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
     connect(openAction, &QAction::triggered, this, [this] {
         showNormal();
         raise();
         activateWindow();
     });
     QAction *quitAction = m_trayMenu->addAction(tr("Quit"));
+    quitAction->setIcon(style()->standardIcon(QStyle::SP_DialogCloseButton));
     connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
 
     connect(m_trayBrightnessSlider, &QSlider::valueChanged, this, [this](int value) {
@@ -537,8 +663,31 @@ void MainWindow::createTrayMenu()
     m_trayIcon->setContextMenu(m_trayMenu);
     connect(m_trayIcon, &QSystemTrayIcon::activated, this,
             [this](QSystemTrayIcon::ActivationReason reason) {
-                if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
-                    m_trayMenu->popup(QCursor::pos());
+                if (reason != QSystemTrayIcon::Trigger && reason != QSystemTrayIcon::DoubleClick)
+                    return;
+
+                const QRect iconGeometry = m_trayIcon->geometry();
+                const bool hasIconGeometry = iconGeometry.isValid() && !iconGeometry.isEmpty();
+                const QPoint anchor = hasIconGeometry ? iconGeometry.center() : QCursor::pos();
+                QScreen *screen = QGuiApplication::screenAt(anchor);
+                if (!screen)
+                    screen = QGuiApplication::primaryScreen();
+
+                m_trayMenu->ensurePolished();
+                const QSize menuSize = m_trayMenu->sizeHint();
+                const QRect available = screen ? screen->availableGeometry() : QRect();
+                const bool openAbove = !available.isEmpty() && anchor.y() > available.center().y();
+                int x = anchor.x() - menuSize.width() / 2;
+                int y = openAbove ? anchor.y() - menuSize.height() - 8 : anchor.y() + 8;
+                if (hasIconGeometry && !openAbove)
+                    y = iconGeometry.bottom() + 8;
+                else if (hasIconGeometry)
+                    y = iconGeometry.top() - menuSize.height() - 8;
+                if (!available.isEmpty()) {
+                    x = qBound(available.left(), x, qMax(available.left(), available.right() - menuSize.width() + 1));
+                    y = qBound(available.top(), y, qMax(available.top(), available.bottom() - menuSize.height() + 1));
+                }
+                m_trayMenu->popup(QPoint(x, y));
             });
     if (QSystemTrayIcon::isSystemTrayAvailable())
         m_trayIcon->show();
@@ -658,6 +807,7 @@ QSlider *MainWindow::addSlider(QFormLayout *layout, const QString &label, int fe
     slider->setTracking(true);
     slider->setEnabled(false);
     auto *valueLabel = new QLabel(QStringLiteral("—"), row);
+    valueLabel->setObjectName(QStringLiteral("slider-value"));
     valueLabel->setMinimumWidth(48);
     valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     rowLayout->addWidget(slider, 1);
@@ -926,6 +1076,8 @@ void MainWindow::refreshValues(const QString &successMessage)
         updateAutoBrightnessAvailability();
         updateMuteButton();
         updateRgbAvailability();
+        m_builtinProfiles = MonitorData::recommendedPictureProfilesForModel(m_monitorModel, m_featureMaximums);
+        loadProfileList();
         if (m_autoBrightnessCheck->isChecked()) {
             m_sliders.value(0x10)->setEnabled(false);
             m_autoBrightnessTimer->start();
@@ -1005,8 +1157,7 @@ void MainWindow::writeFeature(int featureCode, int value, const std::function<vo
         return;
     }
 
-    const QStringList arguments = {QStringLiteral("--display"), QString::number(m_displayNumber),
-                                   QStringLiteral("setvcp"), vcpCode(featureCode), QString::number(value)};
+    const QStringList arguments = MonitorData::vcpSetArguments(m_displayNumber, featureCode, value);
     m_ddcClient->enqueue(arguments, [this, featureCode, value, completion](const CommandResult &result) {
         if (!result.ok) {
             m_statusLabel->setText(tr("Could not change %1: %2").arg(featureName(featureCode), result.error));
@@ -1016,10 +1167,50 @@ void MainWindow::writeFeature(int featureCode, int value, const std::function<vo
             return;
         }
 
+        if (featureCode == 0x81) {
+            const QStringList verifyArguments = {QStringLiteral("--display"), QString::number(m_displayNumber),
+                                                 QStringLiteral("getvcp"), vcpCode(featureCode), QStringLiteral("--brief")};
+            m_ddcClient->enqueue(verifyArguments, [this, featureCode, value, completion](const CommandResult &verifyResult) {
+                const auto features = verifyResult.ok
+                                          ? MonitorData::parseVcpOutput(QString::fromLocal8Bit(verifyResult.standardOutput))
+                                          : QMap<int, MonitorData::FeatureValue>();
+                if (!features.contains(featureCode)) {
+                    if (completion) {
+                        completion(false);
+                    } else {
+                        refreshValues(tr("Could not verify the Visual Optimizer change; monitor values were re-read."));
+                    }
+                    return;
+                }
+
+                const auto actualValue = features.value(featureCode);
+                updateFeatureState(featureCode, actualValue);
+                updateAutoBrightnessAvailability();
+                if (!MonitorData::isFeatureValueConfirmed(features, featureCode, value)) {
+                    const QComboBox *combo = m_choiceCombos.value(featureCode, nullptr);
+                    const int requestedIndex = combo ? combo->findData(value) : -1;
+                    const QString requestedMode = requestedIndex >= 0 ? combo->itemText(requestedIndex)
+                                                                        : QString::number(value);
+                    const QString actualMode = combo && combo->currentIndex() >= 0
+                                                   ? combo->currentText()
+                                                   : QString::number(actualValue.current);
+                    m_statusLabel->setText(tr("The monitor kept Visual Optimizer at %1 instead of %2.")
+                                               .arg(actualMode, requestedMode));
+                    if (completion)
+                        completion(false);
+                    return;
+                }
+
+                if (completion)
+                    completion(true);
+                else
+                    statusBar()->showMessage(tr("%1 updated").arg(featureName(featureCode)), 2500);
+            });
+            return;
+        }
+
         m_currentValues.insert(featureCode, value);
         updateTrayControls();
-        if (featureCode == 0x81)
-            updateAutoBrightnessAvailability();
         if (completion)
             completion(true);
         else
@@ -1062,10 +1253,24 @@ void MainWindow::updateFeatureState(int featureCode, const MonitorData::FeatureV
     if (m_choiceCombos.contains(featureCode)) {
         QComboBox *combo = m_choiceCombos.value(featureCode);
         const QSignalBlocker blocker(combo);
-        const int index = combo->findData(value.current);
+        if (featureCode == 0xdc) {
+            for (int index = combo->count() - 1; index >= 0; --index) {
+                if (!MonitorData::isValidProfileValue(featureCode, combo->itemData(index).toInt()))
+                    combo->removeItem(index);
+            }
+            for (int index = 0; index < combo->count(); ++index)
+                combo->setItemText(index, MonitorData::displayModeLabelForModel(m_monitorModel,
+                                                                                combo->itemData(index).toInt()));
+        }
+        int index = combo->findData(value.current);
+        if (index < 0 && featureCode == 0xdc) {
+            const QString rawValue = QString::number(value.current, 16).rightJustified(2, QLatin1Char('0')).toUpper();
+            combo->addItem(tr("Unmapped monitor code 0x%1").arg(rawValue), value.current);
+            index = combo->count() - 1;
+        }
         if (index >= 0) {
             combo->setCurrentIndex(index);
-            combo->setEnabled(true);
+            combo->setEnabled(featureCode != 0xdc || MonitorData::isValidProfileValue(featureCode, value.current));
         } else {
             combo->setEnabled(false);
         }
@@ -1091,15 +1296,71 @@ void MainWindow::updateMuteButton()
     updateTrayControls();
 }
 
+void MainWindow::updateProfileDescription()
+{
+    const int index = m_profileCombo->currentIndex();
+    m_profileDescriptionLabel->setText(index >= 0
+                                           ? m_profileCombo->itemData(index, Qt::ToolTipRole).toString()
+                                           : QString());
+}
+
 void MainWindow::loadProfileList(const QString &selectName)
 {
+    const QString previousName = m_profileCombo->currentData(Qt::UserRole).toString();
+    const bool previousBuiltin = m_profileCombo->currentData(Qt::UserRole + 1).toBool();
+    const QSignalBlocker blocker(m_profileCombo);
     m_profileCombo->clear();
-    for (auto it = m_profiles.constBegin(); it != m_profiles.constEnd(); ++it)
-        m_profileCombo->addItem(it.key());
-    const int selected = selectName.isEmpty() ? -1 : m_profileCombo->findText(selectName);
-    if (selected >= 0)
-        m_profileCombo->setCurrentIndex(selected);
+
+    const QStringList builtInNames = {QStringLiteral("Neutral SDR (recommended)"),
+                                      QStringLiteral("Warm low-light"),
+                                      QStringLiteral("Punchy SDR (preference)")};
+    for (const QString &name : builtInNames) {
+        if (!m_builtinProfiles.contains(name))
+            continue;
+        const int index = m_profileCombo->count();
+        m_profileCombo->addItem(name, name);
+        m_profileCombo->setItemData(index, true, Qt::UserRole + 1);
+        QString description;
+        if (name == QStringLiteral("Neutral SDR (recommended)")) {
+            description = tr("SDR starting point: 6500 K, gamma 2.2, and mid-range contrast, sharpness, and saturation. "
+                              "Keeps your current brightness, RGB gains, Visual Optimizer, and display mode. "
+                              "This is a neutral starting point, not instrument calibration.");
+        } else if (name == QStringLiteral("Warm low-light")) {
+            description = tr("Warmer 5000 K picture for dim rooms, with gamma 2.2 and brightness set to about 25% "
+                              "of its range. Adjust brightness for your room; this is a preference, not a calibration.");
+        } else {
+            description = tr("A more colorful SDR preference using gamma 2.0 and moderately higher contrast and "
+                              "saturation. It can reduce color accuracy or clip detail; use Neutral SDR for a "
+                              "more restrained starting point.");
+        }
+        m_profileCombo->setItemData(index, description, Qt::ToolTipRole);
+    }
+    for (auto it = m_profiles.constBegin(); it != m_profiles.constEnd(); ++it) {
+        const int index = m_profileCombo->count();
+        m_profileCombo->addItem(it.key(), it.key());
+        m_profileCombo->setItemData(index, false, Qt::UserRole + 1);
+        m_profileCombo->setItemData(index, tr("Saved locally from the monitor's current settings."), Qt::ToolTipRole);
+    }
+
+    int selected = -1;
+    for (int index = 0; index < m_profileCombo->count(); ++index) {
+        if (!selectName.isEmpty()) {
+            if (!m_profileCombo->itemData(index, Qt::UserRole + 1).toBool()
+                && m_profileCombo->itemData(index, Qt::UserRole).toString() == selectName) {
+                selected = index;
+                break;
+            }
+        } else if (m_profileCombo->itemData(index, Qt::UserRole).toString() == previousName
+                   && m_profileCombo->itemData(index, Qt::UserRole + 1).toBool() == previousBuiltin) {
+            selected = index;
+            break;
+        }
+    }
+    if (selected < 0 && m_profileCombo->count() > 0)
+        selected = 0;
+    m_profileCombo->setCurrentIndex(selected);
     m_applyProfileButton->setEnabled(m_monitorAvailable && m_profileCombo->count() > 0);
+    updateProfileDescription();
 }
 
 void MainWindow::saveProfile()
@@ -1114,6 +1375,10 @@ void MainWindow::saveProfile()
                                                QLineEdit::Normal, QString(), &accepted).trimmed();
     if (!accepted || name.isEmpty())
         return;
+    if (m_builtinProfiles.contains(name)) {
+        m_statusLabel->setText(tr("That name belongs to a built-in profile. Choose a different name."));
+        return;
+    }
     if (m_profiles.contains(name)
         && QMessageBox::question(this, tr("Replace profile"), tr("Replace the profile ‘%1’?").arg(name))
                != QMessageBox::Yes)
@@ -1138,11 +1403,17 @@ void MainWindow::saveProfile()
 
 void MainWindow::applySelectedProfile()
 {
-    const QString name = m_profileCombo->currentText();
-    if (name.isEmpty() || !m_profiles.contains(name))
+    const int selectedIndex = m_profileCombo->currentIndex();
+    if (selectedIndex < 0)
         return;
 
-    const MonitorData::Profile profile = m_profiles.value(name);
+    const QString name = m_profileCombo->currentText();
+    const QString profileKey = m_profileCombo->itemData(selectedIndex, Qt::UserRole).toString();
+    const bool builtIn = m_profileCombo->itemData(selectedIndex, Qt::UserRole + 1).toBool();
+    const MonitorData::Profiles &profileSource = builtIn ? m_builtinProfiles : m_profiles;
+    if (!profileSource.contains(profileKey))
+        return;
+    const MonitorData::Profile profile = profileSource.value(profileKey);
     QList<int> writeOrder = {0x14, 0x72, 0x86, 0x10, 0x12, 0x87, 0x8a, 0x94, 0xdc};
     if (profile.value(0x14, -1) == 0x0b)
         writeOrder.append({0x16, 0x18, 0x1a});
@@ -1171,24 +1442,35 @@ void MainWindow::applySelectedProfile()
     auto state = QSharedPointer<ApplyState>::create();
     state->remaining = writes.size();
 
+    const auto finishWrite = [this, state](int code, int value, bool ok, const QString &error) {
+        if (ok)
+            m_currentValues.insert(code, value);
+        else
+            state->errors.append(tr("%1: %2").arg(featureName(code),
+                                                  error.isEmpty() ? tr("monitor did not confirm the value") : error));
+        --state->remaining;
+        if (state->remaining == 0) {
+            m_applyProfileButton->setEnabled(m_profileCombo->count() > 0);
+            const QString message = state->errors.isEmpty()
+                                        ? tr("Profile applied.")
+                                        : tr("Profile was only partly applied: %1").arg(state->errors.join(QStringLiteral("; ")));
+            refreshValues(message);
+        }
+    };
+
     for (const auto &write : writes) {
         const int code = write.first;
         const int value = write.second;
+        if (code == 0x81) {
+            writeFeature(code, value, [finishWrite, code, value](bool ok) {
+                finishWrite(code, value, ok, QString());
+            });
+            continue;
+        }
         const QStringList arguments = {QStringLiteral("--display"), QString::number(m_displayNumber),
                                        QStringLiteral("setvcp"), vcpCode(code), QString::number(value)};
-        m_ddcClient->enqueue(arguments, [this, state, code, value](const CommandResult &result) {
-            if (result.ok)
-                m_currentValues.insert(code, value);
-            else
-                state->errors.append(tr("%1: %2").arg(featureName(code), result.error));
-            --state->remaining;
-            if (state->remaining == 0) {
-                m_applyProfileButton->setEnabled(m_profileCombo->count() > 0);
-                const QString message = state->errors.isEmpty()
-                                            ? tr("Profile applied.")
-                                            : tr("Profile was only partly applied: %1").arg(state->errors.join(QStringLiteral("; ")));
-                refreshValues(message);
-            }
+        m_ddcClient->enqueue(arguments, [finishWrite, code, value](const CommandResult &result) {
+            finishWrite(code, value, result.ok, result.error);
         });
     }
 }
